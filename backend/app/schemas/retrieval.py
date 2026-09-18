@@ -56,6 +56,13 @@ class RetrievalCandidate(BaseModel):
     final_score: float = Field(default=0.0, description="最终分数")
     metadata: Dict[str, Any] = Field(default={}, description="元数据")
 
+    # 章节元数据（新增）
+    section_metadata_id: Optional[str] = Field(default=None, description="章节元数据ID")
+    section_level: Optional[int] = Field(default=None, description="章节层级")
+    section_title: Optional[str] = Field(default=None, description="章节标题")
+    section_keywords: Optional[List[str]] = Field(default=None, description="章节关键词")
+    section_summary: Optional[str] = Field(default=None, description="章节摘要")
+
 
 class RetrievalResult(BaseModel):
     """检索结果。"""

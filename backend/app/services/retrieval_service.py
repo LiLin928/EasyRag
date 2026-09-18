@@ -196,7 +196,13 @@ class RetrievalService:
                     vector_score=c.get("vector_score", 0),
                     keyword_score=c.get("keyword_score", 0),
                     final_score=c.get("final_score", 0),
-                    metadata=c.get("metadata", {})
+                    metadata=c.get("metadata", {}),
+                    # 章节元数据（新增）
+                    section_metadata_id=c.get("section_metadata_id"),
+                    section_level=c.get("section_level"),
+                    section_title=c.get("section_title"),
+                    section_keywords=c.get("section_keywords"),
+                    section_summary=c.get("section_summary"),
                 )
                 for c in candidates
             ],

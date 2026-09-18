@@ -12,9 +12,16 @@ _SQL = """
 SELECT c.id, c.document_id, d.name AS document_name,
        c.content, c.clause_title, c.section_path, c.page_number,
        c.metadata AS metadata, c.char_count, c.embedding_model,
-       1 - (c.embedding <=> cast(:emb as vector)) AS vector_score
+       1 - (c.embedding <=> cast(:emb as vector)) AS vector_score,
+       -- 章节元数据
+       sm.id AS section_metadata_id,
+       sm.level AS section_level,
+       sm.title AS section_title,
+       sm.keywords AS section_keywords,
+       sm.summary AS section_summary
 FROM chunks c
 JOIN documents d ON d.id = c.document_id
+LEFT JOIN section_metadata sm ON sm.id = c.section_metadata_id
 WHERE d.kb_id::text = ANY(cast(:kb_ids as text[]))
   AND d.enabled
   AND c.enabled
@@ -46,6 +53,12 @@ def _hit(row) -> dict:
         "embedding_model": row["embedding_model"],
         "vector_score": float(row["vector_score"]),
         "keyword_score": None,
+        # 章节元数据（新增）
+        "section_metadata_id": str(row["section_metadata_id"]) if row["section_metadata_id"] else None,
+        "section_level": row["section_level"],
+        "section_title": row["section_title"],
+        "section_keywords": row["section_keywords"] or [],
+        "section_summary": row["section_summary"],
     }
 
 
