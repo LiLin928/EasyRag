@@ -307,3 +307,96 @@ async def test_delete_chunks_single(session: AsyncSession):
     # 断言：返回结果正确
     assert result["deleted"] == 1
     assert result["failed"] == 0
+
+    # 断言：chunk已从数据库删除
+    result_chunk = await session.execute(
+        select(Chunk).where(Chunk.id == uuid.UUID(chunk1_id))
+    )
+    assert result_chunk.scalar_one_or_none() is None
+
+    # 断言：文档chunk_count已更新
+    await session.refresh(doc)
+    assert doc.chunk_count == 1
+
+
+@pytest.mark.asyncio
+async def test_delete_chunks_batch(session: AsyncSession):
+    """测试批量删除多个分段。"""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    # 准备：创建用户、知识库、文档、分段
+    user = User(
+        id=uuid.uuid4(),
+        username=f"test_user_{uuid.uuid4().hex[:8]}",
+        hashed_password="hashed_password"
+    )
+    session.add(user)
+    await session.flush()
+
+    kb = KnowledgeBase(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        name=f"测试知识库_{uuid.uuid4().hex[:8]}",
+        retrieval_mode="chunk",
+    )
+    session.add(kb)
+    await session.flush()
+
+    doc = Document(
+        id=uuid.uuid4(),
+        kb_id=kb.id,
+        user_id=user.id,
+        name="test.pdf",
+        ext="pdf",
+        size=1024,
+        mode="fast",
+        status="done",
+        file_key="test.pdf",
+        chunk_count=5,
+    )
+    session.add(doc)
+    await session.flush()
+
+    chunks = []
+    for i in range(5):
+        chunks.append(Chunk(
+            id=uuid.uuid4(),
+            kb_id=str(kb.id),
+            document_id=doc.id,
+            content=f"内容{i}",
+            char_count=3,
+            seq=i,
+            metadata_={},
+            enabled=True,
+        ))
+    session.add_all(chunks)
+    await session.commit()
+    chunk_ids = [str(c.id) for c in chunks[:3]]
+    user_id = str(user.id)
+    doc_id = doc.id
+
+    # 构造一个替换 async_session() 的上下文管理器 patch
+    def _patch_session(sess):
+        """构造一个替换 async_session() 的上下文管理器 patch。"""
+        ctx = MagicMock()
+        ctx.__aenter__ = AsyncMock(return_value=sess)
+        ctx.__aexit__ = AsyncMock(return_value=None)
+        return patch.object(asset_service, "async_session", return_value=ctx)
+
+    # 使用patch使delete_chunks使用fixture提供的session
+    with _patch_session(session):
+        result = await asset_service.delete_chunks(chunk_ids, user_id)
+
+    # 断言：返回结果正确
+    assert result["deleted"] == 3
+    assert result["failed"] == 0
+
+    # 断言：chunk已从数据库删除，剩余2个
+    remaining = await session.execute(
+        select(Chunk).where(Chunk.document_id == doc_id)
+    )
+    assert len(remaining.scalars().all()) == 2
+
+    # 断言：文档chunk_count已更新
+    await session.refresh(doc)
+    assert doc.chunk_count == 2
