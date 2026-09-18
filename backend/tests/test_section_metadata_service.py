@@ -18,20 +18,23 @@ from app.schemas.section_metadata import SectionMetadataCreate
 @pytest.mark.asyncio
 async def test_create_section_metadata(session: AsyncSession):
     """测试创建章节元数据。"""
-    # 1. 创建测试数据
+    # 1. 创建测试数据（使用随机用户名避免冲突）
     user = User(
         id=uuid.uuid4(),
-        username="test_user",
+        username=f"test_user_{uuid.uuid4().hex[:8]}",
         hashed_password="hashed_password"
     )
     session.add(user)
+    await session.flush()
 
     kb = KnowledgeBase(
         id=uuid.uuid4(),
-        name="测试知识库",
+        user_id=user.id,  # 添加 user_id
+        name=f"测试知识库_{uuid.uuid4().hex[:8]}",
         description="测试用知识库"
     )
     session.add(kb)
+    await session.flush()
 
     doc = Document(
         id=uuid.uuid4(),
@@ -43,6 +46,7 @@ async def test_create_section_metadata(session: AsyncSession):
         file_key="test/test.pdf"
     )
     session.add(doc)
+    await session.flush()
 
     # 创建树节点
     node1 = TreeNode(
@@ -114,17 +118,20 @@ async def test_parent_relation(session: AsyncSession):
     # 1. 创建测试数据
     user = User(
         id=uuid.uuid4(),
-        username="test_user2",
+        username=f"test_user_p_{uuid.uuid4().hex[:8]}",
         hashed_password="hashed_password"
     )
     session.add(user)
+    await session.flush()
 
     kb = KnowledgeBase(
         id=uuid.uuid4(),
-        name="测试知识库2",
+        user_id=user.id,
+        name=f"测试知识库_p_{uuid.uuid4().hex[:8]}",
         description="测试用知识库"
     )
     session.add(kb)
+    await session.flush()
 
     doc = Document(
         id=uuid.uuid4(),
@@ -136,6 +143,7 @@ async def test_parent_relation(session: AsyncSession):
         file_key="test/test2.pdf"
     )
     session.add(doc)
+    await session.flush()
 
     # 创建树节点（三级结构）
     node1 = TreeNode(
@@ -144,6 +152,9 @@ async def test_parent_relation(session: AsyncSession):
         level=0,
         title="第一章"
     )
+    session.add(node1)
+    await session.flush()
+
     node2 = TreeNode(
         id=uuid.uuid4(),
         document_id=doc.id,
@@ -151,6 +162,9 @@ async def test_parent_relation(session: AsyncSession):
         title="第一节",
         parent_id=node1.id
     )
+    session.add(node2)
+    await session.flush()
+
     node3 = TreeNode(
         id=uuid.uuid4(),
         document_id=doc.id,
@@ -158,7 +172,7 @@ async def test_parent_relation(session: AsyncSession):
         title="第一条",
         parent_id=node2.id
     )
-    session.add_all([node1, node2, node3])
+    session.add(node3)
     await session.commit()
 
     # 2. 创建章节元数据
@@ -191,17 +205,20 @@ async def test_update_summary(session: AsyncSession):
     # 1. 创建测试数据
     user = User(
         id=uuid.uuid4(),
-        username="test_user3",
+        username=f"test_user_s_{uuid.uuid4().hex[:8]}",
         hashed_password="hashed_password"
     )
     session.add(user)
+    await session.flush()
 
     kb = KnowledgeBase(
         id=uuid.uuid4(),
-        name="测试知识库3",
+        user_id=user.id,
+        name=f"测试知识库_s_{uuid.uuid4().hex[:8]}",
         description="测试用知识库"
     )
     session.add(kb)
+    await session.flush()
 
     doc = Document(
         id=uuid.uuid4(),
@@ -213,6 +230,7 @@ async def test_update_summary(session: AsyncSession):
         file_key="test/test3.pdf"
     )
     session.add(doc)
+    await session.flush()
 
     node = TreeNode(
         id=uuid.uuid4(),
@@ -254,17 +272,20 @@ async def test_get_by_document(session: AsyncSession):
     # 1. 创建测试数据
     user = User(
         id=uuid.uuid4(),
-        username="test_user4",
+        username=f"test_user_g_{uuid.uuid4().hex[:8]}",
         hashed_password="hashed_password"
     )
     session.add(user)
+    await session.flush()
 
     kb = KnowledgeBase(
         id=uuid.uuid4(),
-        name="测试知识库4",
+        user_id=user.id,
+        name=f"测试知识库_g_{uuid.uuid4().hex[:8]}",
         description="测试用知识库"
     )
     session.add(kb)
+    await session.flush()
 
     doc = Document(
         id=uuid.uuid4(),
@@ -276,6 +297,7 @@ async def test_get_by_document(session: AsyncSession):
         file_key="test/test4.pdf"
     )
     session.add(doc)
+    await session.flush()
 
     # 创建不同层级的树节点
     node1 = TreeNode(
