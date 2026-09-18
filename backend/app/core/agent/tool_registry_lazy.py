@@ -255,16 +255,57 @@ def _rag_tool(doc_ids: list):
 
     @tool("search_documents", description="在挂载文档中检索相关信息")
     async def _s(query: str) -> str:
-        from app.core.retrieval.hybrid_retriever import HybridRetriever
-        from app.core.scenes import get_scene_config
-        from app.providers.trace.factory import get_tracing_callbacks
-        scene = await get_scene_config("general")
-        retriever = HybridRetriever(doc_ids=doc_ids, scene_config=scene, top_k=5, enable_nav=False)
-        # 注入 tracing callbacks
-        callbacks = get_tracing_callbacks()
-        config = {"callbacks": callbacks} if callbacks else {}
-        docs = await retriever.ainvoke(query, config=config)
-        return "\n\n".join(d.page_content for d in docs) or "未找到相关信息"
+        try:
+            from app.core.retrieval.hybrid_retriever import HybridRetriever
+            from app.core.scenes import get_scene_config
+            from app.providers.trace.factory import get_tracing_callbacks
+            from app.exceptions import BizException
+            from app.services.retrieval_settings_service import SYSTEM_DEFAULTS
+
+            # 获取场景配置
+            scene = await get_scene_config("general")
+
+            # 构造 settings 字典（使用系统默认值）
+            # 对于智能体检索，使用统一的系统默认配置
+            settings = {
+                "values": {
+                    key: {"value": value, "source": "system_default"}
+                    for key, value in SYSTEM_DEFAULTS.items()
+                },
+                "resolved": dict(SYSTEM_DEFAULTS)
+            }
+
+            # 创建检索器
+            retriever = HybridRetriever(
+                doc_ids=doc_ids,
+                settings=settings,
+                top_k=5,
+                enable_nav=False
+            )
+
+            # 注入 tracing callbacks
+            callbacks = get_tracing_callbacks()
+            config = {"callbacks": callbacks} if callbacks else {}
+            docs = await retriever.ainvoke(query, config=config)
+            return "\n\n".join(d.page_content for d in docs) or "未找到相关信息"
+        except BizException as e:
+            # 捕获业务异常，返回友好错误信息
+            if "未配置默认 Embedding 模型" in str(e):
+                error_msg = (
+                    "检索失败：系统未配置默认 Embedding 模型。\n\n"
+                    "解决方案：\n"
+                    "1. 访问 http://localhost:3000/settings\n"
+                    "2. 在'模型配置'中添加一个 Embedding 模型\n"
+                    "3. 将其设置为默认模型\n"
+                    "4. 保存配置后重新对话"
+                )
+                return error_msg
+            # 其他业务异常
+            return f"检索失败：{str(e)}"
+        except Exception as e:
+            # 其他异常
+            import traceback
+            return f"检索失败：{str(e)}\n\n详细错误：\n{traceback.format_exc()}"
 
     return _s
 

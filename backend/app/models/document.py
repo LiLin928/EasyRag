@@ -2,7 +2,7 @@
 import uuid
 
 from sqlalchemy import BigInteger, Boolean, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.models.base import Base, TimestampMixin, UUIDPk
@@ -44,6 +44,14 @@ class Document(Base, UUIDPk, TimestampMixin):
     metadata_: Mapped[dict] = mapped_column("metadata", JSONB, default=dict, server_default="{}")
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     recall_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    # 关系映射
+    section_metadata_list = relationship(
+        "SectionMetadata",
+        back_populates="document",
+        cascade="all, delete-orphan",
+        passive_deletes=True
+    )
 
 
 class ParseTask(Base, UUIDPk, TimestampMixin):

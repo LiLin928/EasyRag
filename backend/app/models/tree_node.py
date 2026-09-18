@@ -4,7 +4,7 @@ from typing import Optional
 
 from sqlalchemy import ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from pgvector.sqlalchemy import Vector
 
 from app.models.base import Base, TimestampMixin, UUIDPk
@@ -58,6 +58,13 @@ class TreeNode(Base, UUIDPk, TimestampMixin):
         Text,
         nullable=True,
         comment="父分段完整内容（所有元素拼接）"
+    )
+
+    # 关系映射
+    section_metadata = relationship(
+        "SectionMetadata",
+        back_populates="tree_node",
+        uselist=False
     )
 
 

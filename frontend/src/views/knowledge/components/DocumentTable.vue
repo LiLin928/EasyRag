@@ -137,9 +137,9 @@ function handleSelection(rows: DocumentAsset[]): void {
     <el-table-column prop="created_at" label="上传时间" width="160" show-overflow-tooltip />
     <el-table-column label="操作" width="240" fixed="right" align="center">
       <template #default="{ row }">
-        <el-tooltip content="详情" placement="top">
+        <!-- <el-tooltip content="详情" placement="top">
           <el-button icon="View" circle text type="primary" @click="emit('view', row as DocumentAsset)" />
-        </el-tooltip>
+        </el-tooltip> -->
         <el-tooltip content="查看分段" placement="top">
           <el-button icon="Files" circle text type="primary" @click="emit('segments', row as DocumentAsset)" />
         </el-tooltip>

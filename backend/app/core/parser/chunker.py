@@ -121,6 +121,9 @@ class Chunker:
         # 从第一个元素获取章节路径（同一块内的元素应该属于同一章节）
         section_path = elements[0].section_path if elements else ""
 
+        # 从第一个元素获取 tree_node_id（用于关联章节元数据）
+        tree_node_id = elements[0].tree_node_id if elements else None
+
         return {
             'doc_id': doc_id,
             'kb_id': kb_id,
@@ -131,6 +134,7 @@ class Chunker:
                 'element_ids': [elem.element_id for elem in elements],
                 'element_types': [elem.element_type for elem in elements],
                 'chunk_index': chunk_idx,
+                'tree_node_id': tree_node_id,  # 添加 tree_node_id
             },
         }
 

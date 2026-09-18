@@ -7,6 +7,7 @@ from app.models.document import Document, ParseTask
 from app.models.chunk import Chunk
 from app.models.tree_node import TreeNode, ElementPosition
 from app.models.child_chunk import ChildChunk
+from app.models.section_metadata import SectionMetadata
 from app.models.metadata import KbMetadataField
 from app.models.retrieval_testing import (
     RetrievalTestCase,
@@ -41,6 +42,7 @@ __all__ = [
     "TreeNode",
     "ElementPosition",
     "ChildChunk",
+    "SectionMetadata",
     "KbMetadataField",
     "RetrievalTestCase",
     "RetrievalTestCaseResult",

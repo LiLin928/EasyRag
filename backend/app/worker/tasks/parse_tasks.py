@@ -141,7 +141,10 @@ async def _parse_document_async(
     # 4.5 保存树节点到数据库
     await _save_tree_nodes_to_db(tree, doc_id)
 
-    # 4.6 保存元素到数据库
+    # 4.6 创建章节元数据（新增）
+    await _create_section_metadata(doc_id, tree)
+
+    # 4.7 保存元素到数据库
     await _save_elements_to_db(parsed_doc.elements, doc_id, tree)
 
     # ========== 分块和向量化 ==========
@@ -245,6 +248,10 @@ async def _parse_document_async(
     # 更新文档状态为 done
     await _update_document_status(doc_id, "done")
 
+    # 异步生成章节摘要（新增）
+    from app.worker.tasks.section_summary_task import generate_section_summaries
+    generate_section_summaries.delay(doc_id)
+
     # 完成
     _publish_sync(stream_key, "task_completed", {
         "doc_id": doc_id,
@@ -304,6 +311,7 @@ async def _save_chunks_to_db(chunks: list[dict], doc_id: str, kb_id: str) -> int
     import uuid
     from app.models.chunk import Chunk
     from app.models.document import Document
+    from app.models.section_metadata import SectionMetadata
 
     if not chunks:
         return 0
@@ -321,10 +329,28 @@ async def _save_chunks_to_db(chunks: list[dict], doc_id: str, kb_id: str) -> int
             # 更新状态为 parsing（向量化完成后会更新为 done）
             doc.status = "parsing"
 
+        # 查询文档的所有章节元数据，构建 tree_node_id -> section_metadata_id 的映射
+        result = await session.execute(
+            select(SectionMetadata).where(SectionMetadata.document_id == doc_uuid)
+        )
+        section_metadata_list = list(result.scalars().all())
+
+        # 构建 tree_node_id -> section_metadata_id 的映射
+        tree_node_to_section = {}
+        for metadata in section_metadata_list:
+            if metadata.tree_node_id:
+                tree_node_to_section[str(metadata.tree_node_id)] = metadata.id
+
         # 插入 chunks
         for idx, chunk_dict in enumerate(chunks):
             # 生成 chunk ID
             chunk_id = uuid.uuid4()
+
+            # 从 metadata 中获取 tree_node_id
+            tree_node_id = chunk_dict.get("metadata", {}).get("tree_node_id")
+            section_metadata_id = None
+            if tree_node_id and tree_node_id in tree_node_to_section:
+                section_metadata_id = tree_node_to_section[tree_node_id]
 
             # 确保 kb_id 是字符串类型（数据库字段是 String(36)）
             chunk = Chunk(
@@ -334,6 +360,7 @@ async def _save_chunks_to_db(chunks: list[dict], doc_id: str, kb_id: str) -> int
                 content=chunk_dict["content"],
                 content_search=chunk_dict["content"],  # ← 填充全文检索字段
                 section_path=chunk_dict.get("section_path", ""),  # ← 添加章节路径
+                section_metadata_id=section_metadata_id,  # ← 绑定章节元数据
                 seq=idx,
                 char_count=len(chunk_dict["content"]),
                 metadata_=chunk_dict.get("metadata", {}),
@@ -761,3 +788,45 @@ def _publish_sync(stream: str, event_type: str, payload: dict):
         logger.debug(f"Published event: {event_type} to {stream}")
     except Exception as e:
         logger.warning(f"Failed to publish event: {e}")
+
+
+async def _create_section_metadata(doc_id: str, tree: "DocumentTree") -> int:
+    """为文档树节点创建章节元数据。
+
+    Args:
+        doc_id: 文档 ID。
+        tree: 文档树对象。
+
+    Returns:
+        创建的章节元数据数量。
+    """
+    import uuid
+    from app.models.tree_node import TreeNode
+    from app.services.section_metadata_service import SectionMetadataService
+
+    if not tree or not tree.nodes:
+        return 0
+
+    async with async_session() as session:
+        # 查询文档的所有树节点
+        result = await session.execute(
+            select(TreeNode).where(TreeNode.document_id == uuid.UUID(doc_id))
+        )
+        tree_nodes = list(result.scalars().all())
+
+        if not tree_nodes:
+            logger.warning(f"No tree nodes found for document: {doc_id}")
+            return 0
+
+        # 创建章节元数据服务
+        service = SectionMetadataService(session)
+
+        # 创建章节元数据
+        metadata_list = await service.create_section_metadata(
+            document_id=doc_id,
+            tree_nodes=tree_nodes,
+            extract_keywords=True
+        )
+
+        logger.info(f"Created {len(metadata_list)} section metadata for document: {doc_id}")
+        return len(metadata_list)

@@ -3,7 +3,7 @@ import uuid
 from typing import Optional
 
 from sqlalchemy import Boolean, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import JSONB
 from pgvector.sqlalchemy import Vector
 
@@ -45,3 +45,17 @@ class Chunk(Base, UUIDPk, TimestampMixin):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     recall_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     char_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    # 章节元数据关联
+    section_metadata_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("section_metadata.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+        comment="所属章节元数据 ID"
+    )
+
+    # 关系映射
+    section_metadata = relationship(
+        "SectionMetadata",
+        back_populates="chunks"
+    )
