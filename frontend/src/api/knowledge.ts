@@ -338,3 +338,26 @@ export function getDocElements(params: {
 export function search(params: SearchRequest): Promise<SearchResult> {
   return request.post('/search', params)
 }
+
+// ========== 分段内容编辑和删除 ==========
+
+export function updateChunkContent(
+  chunkId: string,
+  data: { content: string; metadata?: Record<string, unknown> }
+): Promise<ChunkAsset> {
+  return request.patch(`/chunks/${chunkId}/content`, data)
+}
+
+export function deleteSingleChunk(chunkId: string): Promise<{
+  deleted: boolean
+  document_chunk_count: number
+}> {
+  return request.delete(`/chunks/${chunkId}`)
+}
+
+export function batchDeleteChunks(ids: string[]): Promise<{
+  deleted: number
+  failed: number
+}> {
+  return request.post('/chunks/batch-delete', { ids })
+}

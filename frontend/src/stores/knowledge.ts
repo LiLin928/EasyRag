@@ -421,6 +421,38 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     return kbApi.reembedChunks(kbId, documentIds, chunkIds)
   }
 
+  async function updateChunkContent(
+    kbId: string,
+    chunkId: string,
+    content: string,
+    metadata?: Record<string, unknown>
+  ): Promise<ChunkAsset> {
+    const requestEpoch = kbRequestEpoch
+    const parentChild = currentKb.value?.retrieval_mode === 'parent_child'
+    // 注意：父子模式的子分段暂不支持内容编辑
+    const chunk = await kbApi.updateChunkContent(chunkId, { content, metadata })
+    if (!isKbResponseCurrent(kbId, requestEpoch)) return chunk
+    const index = chunkList.value.findIndex((item) => item.id === chunk.id)
+    if (index > -1) chunkList.value[index] = chunk
+    return chunk
+  }
+
+  async function deleteChunks(kbId: string, chunkIds: string[]): Promise<void> {
+    const requestEpoch = kbRequestEpoch
+    const parentChild = currentKb.value?.retrieval_mode === 'parent_child'
+    // 注意：父子模式的子分段暂不支持删除
+    let result: { deleted: number; failed: number }
+    if (chunkIds.length === 1) {
+      const res = await kbApi.deleteSingleChunk(chunkIds[0])
+      result = { deleted: res.deleted ? 1 : 0, failed: res.deleted ? 0 : 1 }
+    } else {
+      result = await kbApi.batchDeleteChunks(chunkIds)
+    }
+    if (!isKbResponseCurrent(kbId, requestEpoch)) return
+    // 刷新列表
+    await loadChunks(kbId, chunkFilter.value)
+  }
+
   // ========== 检索配置 ==========
   async function loadRetrievalSettings(kbId: string): Promise<void> {
     const requestEpoch = kbRequestEpoch
@@ -671,6 +703,8 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     saveChunkMetadata,
     setChunkEnabled,
     queueReembedding,
+    updateChunkContent,
+    deleteChunks,
 
     // 检索配置
     loadRetrievalSettings,

@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useKnowledgeStore } from '@/stores/knowledge'
 import MetadataEditor from './MetadataEditor.vue'
+import ChunkContentEditor from './ChunkContentEditor.vue'
 import type { ChunkAsset, MetadataField } from '@/types/knowledge'
 
 interface Props {
@@ -35,6 +36,9 @@ const editorMetadata = ref<Record<string, unknown>>({})
 const editorMode = ref<'single' | 'batch'>('single')
 const metadataSaving = ref(false)
 const initialized = ref(false)
+const contentEditorVisible = ref(false)
+const contentEditorChunk = ref<ChunkAsset | null>(null)
+const contentSaving = ref(false)
 let searchTimer: ReturnType<typeof setTimeout> | null = null
 
 const chunkFields = computed<MetadataField[]>(() =>
@@ -250,6 +254,56 @@ function metadataTags(chunk: ChunkAsset): Array<{ id: string; text: string; miss
     })
     .filter((item) => item.missing || item.text)
 }
+
+function openContentEditor(chunk: ChunkAsset): void {
+  contentEditorChunk.value = chunk
+  contentEditorVisible.value = true
+}
+
+async function saveContent(chunkId: string, content: string, metadata?: Record<string, unknown>): Promise<void> {
+  if (contentSaving.value) return
+  contentSaving.value = true
+  try {
+    await knowledgeStore.updateChunkContent(props.kbId, chunkId, content, metadata)
+    contentEditorVisible.value = false
+    if (currentChunk.value?.id === chunkId) {
+      currentChunk.value = knowledgeStore.chunkList.find((item) => item.id === chunkId) || currentChunk.value
+    }
+    ElMessage.success('内容已更新')
+  } catch (error) {
+    // Keep the dialog open on error
+  } finally {
+    contentSaving.value = false
+  }
+}
+
+async function deleteChunks(chunkIds: string[]): Promise<void> {
+  try {
+    if (chunkIds.length > 1) {
+      await ElMessageBox.confirm(
+        `确定要删除选中的 ${chunkIds.length} 个分段吗？此操作不可恢复。`,
+        '删除确认',
+        { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
+      )
+    } else {
+      const chunk = knowledgeStore.chunkList.find((item) => item.id === chunkIds[0])
+      await ElMessageBox.confirm(
+        `确定要删除分段"${chunk?.clause_title || chunk?.content?.substring(0, 30)}..."吗？此操作不可恢复。`,
+        '删除确认',
+        { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' }
+      )
+    }
+    await knowledgeStore.deleteChunks(props.kbId, chunkIds)
+    if (currentChunk.value && chunkIds.includes(currentChunk.value.id)) {
+      drawerVisible.value = false
+      currentChunk.value = null
+    }
+    selectedIds.value = []
+    ElMessage.success('分段已删除')
+  } catch (error) {
+    // User cancelled or error occurred
+  }
+}
 </script>
 
 <template>
@@ -359,6 +413,7 @@ function metadataTags(chunk: ChunkAsset): Array<{ id: string; text: string; miss
         <el-button size="small" icon="Open" @click="setEnabled(selectedIds, true)">批量启用</el-button>
         <el-button size="small" icon="TurnOff" @click="setEnabled(selectedIds, false)">批量禁用</el-button>
         <el-button size="small" icon="Refresh" @click="rebuild(selectedIds)">重建向量</el-button>
+        <el-button size="small" icon="Delete" type="danger" @click="deleteChunks(selectedIds)">批量删除</el-button>
       </div>
 
       <el-table
@@ -414,25 +469,19 @@ function metadataTags(chunk: ChunkAsset): Array<{ id: string; text: string; miss
             />
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="152" fixed="right" align="center">
+        <el-table-column label="操作" width="196" fixed="right" align="center">
           <template #default="{ row }">
             <el-tooltip content="详情" placement="top">
               <el-button icon="View" circle text type="primary" @click="openDetail(row as ChunkAsset)" />
             </el-tooltip>
+            <el-tooltip content="编辑内容" placement="top">
+              <el-button icon="Document" circle text type="primary" @click="openContentEditor(row as ChunkAsset)" />
+            </el-tooltip>
             <el-tooltip content="元数据" placement="top">
               <el-button icon="Edit" circle text type="primary" @click="openEditor([row as ChunkAsset])" />
             </el-tooltip>
-            <el-tooltip content="重建向量" placement="top">
-              <el-button icon="Refresh" circle text type="primary" @click="rebuild([row.id])" />
-            </el-tooltip>
-            <el-tooltip :content="row.enabled ? '禁用' : '启用'" placement="top">
-              <el-button
-                :icon="row.enabled ? 'TurnOff' : 'Open'"
-                circle
-                text
-                type="warning"
-                @click="handleToggle(row as ChunkAsset, !row.enabled)"
-              />
+            <el-tooltip content="删除" placement="top">
+              <el-button icon="Delete" circle text type="danger" @click="deleteChunks([row.id])" />
             </el-tooltip>
           </template>
         </el-table-column>
@@ -455,6 +504,9 @@ function metadataTags(chunk: ChunkAsset): Array<{ id: string; text: string; miss
       <div v-if="currentChunk" class="drawer-body">
         <section>
           <h4>原文</h4>
+          <div class="section-title-row">
+            <el-button size="small" icon="Document" @click="openContentEditor(currentChunk)">编辑内容</el-button>
+          </div>
           <p>{{ currentChunk.content }}</p>
         </section>
         <section>
@@ -504,6 +556,13 @@ function metadataTags(chunk: ChunkAsset): Array<{ id: string; text: string; miss
       :mode="editorMode"
       :saving="metadataSaving"
       @save="saveMetadata"
+    />
+
+    <ChunkContentEditor
+      v-model:visible="contentEditorVisible"
+      :chunk="contentEditorChunk"
+      :saving="contentSaving"
+      @save="saveContent"
     />
   </section>
 </template>
