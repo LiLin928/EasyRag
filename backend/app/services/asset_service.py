@@ -775,3 +775,40 @@ async def update_chunk_content(
         # 不抛出异常，保存已成功
 
     return chunk
+
+
+async def delete_chunks(chunk_ids: list[str], user_id: str) -> dict:
+    """批量删除分段。
+
+    Args:
+        chunk_ids: 分段ID列表
+        user_id: 用户ID
+
+    Returns:
+        {"deleted": 删除数量, "failed": 失败数量}
+    """
+    deleted_count = 0
+    failed_count = 0
+
+    async with async_session() as session:
+        for chunk_id in chunk_ids:
+            try:
+                # 验证权限并删除
+                chunk = await _chunk_from(session, chunk_id, user_id, for_update=False)
+
+                # 更新文档的chunk_count
+                doc = await session.get(Document, chunk.document_id)
+                if doc:
+                    doc.chunk_count = max(0, doc.chunk_count - 1)
+                    session.add(doc)
+
+                # 删除chunk
+                await session.delete(chunk)
+                deleted_count += 1
+
+            except BizException:
+                failed_count += 1
+
+        await session.commit()
+
+    return {"deleted": deleted_count, "failed": failed_count}

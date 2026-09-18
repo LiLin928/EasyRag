@@ -1,6 +1,7 @@
 """测试分段编辑和删除功能。"""
 import uuid
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import asset_service
@@ -226,3 +227,83 @@ async def test_update_chunk_content_too_long(session: AsyncSession):
 
     assert exc_info.value.code == ErrorCode.PARAM_ERROR
     assert f"超过{MAX_CHUNK_CONTENT_LENGTH}字符限制" in exc_info.value.message
+
+
+@pytest.mark.asyncio
+async def test_delete_chunks_single(session: AsyncSession):
+    """测试成功删除单个分段。"""
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    # 准备：创建用户、知识库、文档、分段
+    user = User(
+        id=uuid.uuid4(),
+        username=f"test_user_{uuid.uuid4().hex[:8]}",
+        hashed_password="hashed_password"
+    )
+    session.add(user)
+    await session.flush()
+
+    kb = KnowledgeBase(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        name=f"测试知识库_{uuid.uuid4().hex[:8]}",
+        retrieval_mode="chunk",
+    )
+    session.add(kb)
+    await session.flush()
+
+    doc = Document(
+        id=uuid.uuid4(),
+        kb_id=kb.id,
+        user_id=user.id,
+        name="test.pdf",
+        ext="pdf",
+        size=1024,
+        mode="fast",
+        status="done",
+        file_key="test.pdf",
+        chunk_count=2,
+    )
+    session.add(doc)
+    await session.flush()
+
+    chunk1 = Chunk(
+        id=uuid.uuid4(),
+        kb_id=str(kb.id),
+        document_id=doc.id,
+        content="内容1",
+        char_count=3,
+        seq=0,
+        metadata_={},
+        enabled=True,
+    )
+    chunk2 = Chunk(
+        id=uuid.uuid4(),
+        kb_id=str(kb.id),
+        document_id=doc.id,
+        content="内容2",
+        char_count=3,
+        seq=1,
+        metadata_={},
+        enabled=True,
+    )
+    session.add_all([chunk1, chunk2])
+    await session.commit()
+    chunk1_id = str(chunk1.id)
+    user_id = str(user.id)
+
+    # 构造一个替换 async_session() 的上下文管理器 patch
+    def _patch_session(sess):
+        """构造一个替换 async_session() 的上下文管理器 patch。"""
+        ctx = MagicMock()
+        ctx.__aenter__ = AsyncMock(return_value=sess)
+        ctx.__aexit__ = AsyncMock(return_value=None)
+        return patch.object(asset_service, "async_session", return_value=ctx)
+
+    # 使用patch使delete_chunks使用fixture提供的session
+    with _patch_session(session):
+        result = await asset_service.delete_chunks([chunk1_id], user_id)
+
+    # 断言：返回结果正确
+    assert result["deleted"] == 1
+    assert result["failed"] == 0
