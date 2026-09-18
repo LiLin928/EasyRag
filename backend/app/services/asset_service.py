@@ -1,4 +1,5 @@
 """Ownership-aware document and chunk asset services."""
+import logging
 import uuid
 from datetime import datetime
 
@@ -17,7 +18,10 @@ from app.services import metadata_service
 from app.services.metadata_service import validate_metadata
 
 
+logger = logging.getLogger(__name__)
+
 _SCOPES = {"document", "chunk", "child_chunk"}
+_MAX_CHUNK_CONTENT_LENGTH = 10000
 _SORTS = {
     "created_desc",
     "created_asc",
@@ -723,8 +727,11 @@ async def update_chunk_content(
     if not content or not content.strip():
         raise BizException(ErrorCode.PARAM_ERROR, "分段内容不能为空")
 
-    if len(content) > 10000:
-        raise BizException(ErrorCode.PARAM_ERROR, "分段内容超过10000字符限制")
+    if len(content) > _MAX_CHUNK_CONTENT_LENGTH:
+        raise BizException(
+            ErrorCode.PARAM_ERROR,
+            f"分段内容超过{_MAX_CHUNK_CONTENT_LENGTH}字符限制"
+        )
 
     # 2. 查询分段并验证权限
     async with async_session() as session:
@@ -761,9 +768,10 @@ async def update_chunk_content(
             args=[str(chunk.kb_id), [str(chunk.document_id)], [str(chunk.id)]],
             queue="parse",
         )
-    except Exception as e:
-        import logging
-        logging.error(f"Failed to submit reembed task: {e}")
+    except (OSError, ConnectionError, RuntimeError) as e:
+        # 捕获连接错误、操作系统错误和运行时错误
+        # 这些通常是 broker 连接失败或配置错误导致的
+        logger.error(f"Failed to submit reembed task for chunk {chunk_id}: {e}")
         # 不抛出异常，保存已成功
 
     return chunk

@@ -12,6 +12,10 @@ from app.models.metadata import KbMetadataField
 from app.exceptions import BizException, ErrorCode
 
 
+# 使用服务层定义的常量
+MAX_CHUNK_CONTENT_LENGTH = asset_service._MAX_CHUNK_CONTENT_LENGTH
+
+
 @pytest.mark.asyncio
 async def test_update_chunk_content_success(session: AsyncSession):
     """测试成功更新分段内容。"""
@@ -212,7 +216,7 @@ async def test_update_chunk_content_too_long(session: AsyncSession):
     chunk_id = str(chunk.id)
 
     # 执行与断言
-    long_content = "x" * 10001
+    long_content = "x" * (MAX_CHUNK_CONTENT_LENGTH + 1)
     with pytest.raises(BizException) as exc_info:
         await asset_service.update_chunk_content(
             chunk_id=chunk_id,
@@ -221,4 +225,4 @@ async def test_update_chunk_content_too_long(session: AsyncSession):
         )
 
     assert exc_info.value.code == ErrorCode.PARAM_ERROR
-    assert "分段内容超过10000字符限制" in exc_info.value.message
+    assert f"超过{MAX_CHUNK_CONTENT_LENGTH}字符限制" in exc_info.value.message
