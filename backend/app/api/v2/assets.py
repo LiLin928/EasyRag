@@ -44,6 +44,17 @@ class BatchStatus(BaseModel):
     enabled: bool
 
 
+class ChunkContentUpdate(BaseModel):
+    """分段内容更新请求体。"""
+    content: str
+    metadata: dict | None = None
+
+
+class BatchDelete(BaseModel):
+    """批量删除请求体。"""
+    ids: list[str] = Field(min_length=1)
+
+
 def _metadata_filter(raw: str | None) -> dict | None:
     if raw is None:
         return None
@@ -406,5 +417,67 @@ async def batch_chunk_status(body: BatchStatus, me=Depends(get_current_user)):
         body.ids, me.id, "chunk", body.enabled
     )
     return ok({"updated": updated})
+
+
+@router.patch("/chunks/{chunk_id}/content")
+async def update_chunk_content(
+    chunk_id: str, body: ChunkContentUpdate, me=Depends(get_current_user)
+):
+    """更新分段内容和元数据。
+
+    Args:
+        chunk_id: 分段ID
+        body: 包含content和可选的metadata
+        me: 当前用户
+
+    Returns:
+        更新后的分段信息
+    """
+    chunk = await asset_service.update_chunk_content(
+        chunk_id, me.id, body.content, body.metadata
+    )
+    return ok(asset_service.asset_output(chunk, "chunk"))
+
+
+@router.delete("/chunks/{chunk_id}")
+async def delete_single_chunk(chunk_id: str, me=Depends(get_current_user)):
+    """删除单个分段。
+
+    Args:
+        chunk_id: 分段ID
+        me: 当前用户
+
+    Returns:
+        {"deleted": bool, "document_chunk_count": int}
+    """
+    async with async_session() as session:
+        chunk = await asset_service._chunk_from(session, chunk_id, me.id)
+        doc_id = chunk.document_id
+
+    result = await asset_service.delete_chunks([chunk_id], me.id)
+
+    async with async_session() as session:
+        doc = await session.get(Document, doc_id)
+        doc_chunk_count = doc.chunk_count if doc else 0
+
+    return ok({
+        "deleted": result["deleted"] > 0,
+        "document_chunk_count": doc_chunk_count,
+    })
+
+
+@router.post("/chunks/batch-delete")
+async def batch_delete_chunks(body: BatchDelete, me=Depends(get_current_user)):
+    """批量删除分段。
+
+    Args:
+        body: 包含分段ID列表
+        me: 当前用户
+
+    Returns:
+        {"deleted": int, "failed": int}
+    """
+    result = await asset_service.delete_chunks(body.ids, me.id)
+    return ok(result)
 
 
