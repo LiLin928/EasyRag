@@ -1,0 +1,224 @@
+"""测试分段编辑和删除功能。"""
+import uuid
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.services import asset_service
+from app.models.chunk import Chunk
+from app.models.document import Document
+from app.models.knowledge_base import KnowledgeBase
+from app.models.user import User
+from app.models.metadata import KbMetadataField
+from app.exceptions import BizException, ErrorCode
+
+
+@pytest.mark.asyncio
+async def test_update_chunk_content_success(session: AsyncSession):
+    """测试成功更新分段内容。"""
+    # 准备：创建用户、知识库、文档、分段
+    user = User(
+        id=uuid.uuid4(),
+        username=f"test_user_{uuid.uuid4().hex[:8]}",
+        hashed_password="hashed_password"
+    )
+    session.add(user)
+    await session.flush()
+
+    kb = KnowledgeBase(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        name=f"测试知识库_{uuid.uuid4().hex[:8]}",
+        retrieval_mode="chunk",
+    )
+    session.add(kb)
+    await session.flush()
+
+    # 创建元数据字段定义
+    author_field = KbMetadataField(
+        id=uuid.uuid4(),
+        kb_id=kb.id,
+        key="author",
+        name="作者",
+        scope="chunk",
+        data_type="string",
+        required=False,
+        filterable=True,
+    )
+    category_field = KbMetadataField(
+        id=uuid.uuid4(),
+        kb_id=kb.id,
+        key="category",
+        name="分类",
+        scope="chunk",
+        data_type="string",
+        required=False,
+        filterable=True,
+    )
+    session.add(author_field)
+    session.add(category_field)
+    await session.flush()
+
+    doc = Document(
+        id=uuid.uuid4(),
+        kb_id=kb.id,
+        user_id=user.id,
+        name="test.pdf",
+        ext="pdf",
+        size=1024,
+        mode="fast",
+        status="done",
+        file_key="test.pdf",
+    )
+    session.add(doc)
+    await session.flush()
+
+    chunk = Chunk(
+        id=uuid.uuid4(),
+        kb_id=str(kb.id),
+        document_id=doc.id,
+        content="原始内容",
+        char_count=4,
+        seq=0,
+        metadata_={"author": "张三"},
+        enabled=True,
+    )
+    session.add(chunk)
+    await session.commit()
+    chunk_id = str(chunk.id)
+
+    # 执行：更新内容
+    updated = await asset_service.update_chunk_content(
+        chunk_id=chunk_id,
+        user_id=str(user.id),
+        content="修改后的内容",
+        metadata={"author": "李四", "category": "技术"},
+    )
+
+    # 断言
+    assert updated.content == "修改后的内容"
+    assert updated.char_count == 6
+    assert updated.metadata_["author"] == "李四"
+    assert updated.metadata_["category"] == "技术"
+    assert updated.embedding is None
+    assert updated.embedding_model is None
+
+
+@pytest.mark.asyncio
+async def test_update_chunk_content_empty(session: AsyncSession):
+    """测试更新分段内容为空时抛出异常。"""
+    # 准备：创建用户、知识库、文档、分段
+    user = User(
+        id=uuid.uuid4(),
+        username=f"test_user_{uuid.uuid4().hex[:8]}",
+        hashed_password="hashed_password"
+    )
+    session.add(user)
+    await session.flush()
+
+    kb = KnowledgeBase(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        name=f"测试知识库_{uuid.uuid4().hex[:8]}",
+        retrieval_mode="chunk",
+    )
+    session.add(kb)
+    await session.flush()
+
+    doc = Document(
+        id=uuid.uuid4(),
+        kb_id=kb.id,
+        user_id=user.id,
+        name="test.pdf",
+        ext="pdf",
+        size=1024,
+        mode="fast",
+        status="done",
+        file_key="test.pdf",
+    )
+    session.add(doc)
+    await session.flush()
+
+    chunk = Chunk(
+        id=uuid.uuid4(),
+        kb_id=str(kb.id),
+        document_id=doc.id,
+        content="原始内容",
+        char_count=4,
+        seq=0,
+        enabled=True,
+    )
+    session.add(chunk)
+    await session.commit()
+    chunk_id = str(chunk.id)
+
+    # 执行与断言
+    with pytest.raises(BizException) as exc_info:
+        await asset_service.update_chunk_content(
+            chunk_id=chunk_id,
+            user_id=str(user.id),
+            content="",
+        )
+
+    assert exc_info.value.code == ErrorCode.PARAM_ERROR
+    assert "分段内容不能为空" in exc_info.value.message
+
+
+@pytest.mark.asyncio
+async def test_update_chunk_content_too_long(session: AsyncSession):
+    """测试更新分段内容超过10000字符时抛出异常。"""
+    # 准备：创建用户、知识库、文档、分段
+    user = User(
+        id=uuid.uuid4(),
+        username=f"test_user_{uuid.uuid4().hex[:8]}",
+        hashed_password="hashed_password"
+    )
+    session.add(user)
+    await session.flush()
+
+    kb = KnowledgeBase(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        name=f"测试知识库_{uuid.uuid4().hex[:8]}",
+        retrieval_mode="chunk",
+    )
+    session.add(kb)
+    await session.flush()
+
+    doc = Document(
+        id=uuid.uuid4(),
+        kb_id=kb.id,
+        user_id=user.id,
+        name="test.pdf",
+        ext="pdf",
+        size=1024,
+        mode="fast",
+        status="done",
+        file_key="test.pdf",
+    )
+    session.add(doc)
+    await session.flush()
+
+    chunk = Chunk(
+        id=uuid.uuid4(),
+        kb_id=str(kb.id),
+        document_id=doc.id,
+        content="原始内容",
+        char_count=4,
+        seq=0,
+        enabled=True,
+    )
+    session.add(chunk)
+    await session.commit()
+    chunk_id = str(chunk.id)
+
+    # 执行与断言
+    long_content = "x" * 10001
+    with pytest.raises(BizException) as exc_info:
+        await asset_service.update_chunk_content(
+            chunk_id=chunk_id,
+            user_id=str(user.id),
+            content=long_content,
+        )
+
+    assert exc_info.value.code == ErrorCode.PARAM_ERROR
+    assert "分段内容超过10000字符限制" in exc_info.value.message

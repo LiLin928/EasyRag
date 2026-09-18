@@ -697,3 +697,73 @@ async def _child_chunk_from(
     child._document_name = document_name
     child._section_path = node_title
     return child
+
+
+async def update_chunk_content(
+    chunk_id: str,
+    user_id: str,
+    content: str,
+    metadata: dict | None = None
+) -> Chunk:
+    """更新分段内容和元数据，触发重新向量化。
+
+    Args:
+        chunk_id: 分段ID
+        user_id: 用户ID
+        content: 新的内容文本
+        metadata: 可选的元数据更新
+
+    Returns:
+        更新后的Chunk对象
+
+    Raises:
+        BizException: 分段不存在、无权限、内容验证失败
+    """
+    # 1. 验证内容
+    if not content or not content.strip():
+        raise BizException(ErrorCode.PARAM_ERROR, "分段内容不能为空")
+
+    if len(content) > 10000:
+        raise BizException(ErrorCode.PARAM_ERROR, "分段内容超过10000字符限制")
+
+    # 2. 查询分段并验证权限
+    async with async_session() as session:
+        chunk = await _chunk_from(session, chunk_id, user_id, for_update=True)
+
+        # 3. 更新字段
+        chunk.content = content.strip()
+        chunk.char_count = len(content.strip())
+        chunk.embedding = None
+        chunk.embedding_model = None
+
+        if metadata is not None:
+            clean = await _clean_metadata(
+                session,
+                chunk.kb_id,
+                user_id,
+                "chunk",
+                metadata,
+                require_complete=False,
+            )
+            current = dict(chunk.metadata_ or {})
+            current.update(clean)
+            chunk.metadata_ = current
+
+        session.add(chunk)
+        await session.commit()
+        await session.refresh(chunk)
+
+    # 4. 触发向量化（异步，失败不影响保存）
+    try:
+        from app.core.celery_app import celery_app
+        celery_app.send_task(
+            "app.worker.tasks.parse_tasks.reembed_chunks",
+            args=[str(chunk.kb_id), [str(chunk.document_id)], [str(chunk.id)]],
+            queue="parse",
+        )
+    except Exception as e:
+        import logging
+        logging.error(f"Failed to submit reembed task: {e}")
+        # 不抛出异常，保存已成功
+
+    return chunk
