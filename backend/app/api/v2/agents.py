@@ -26,7 +26,7 @@ def _out(a: Agent) -> dict:
         "temp": a.temp,
         "maxtok": a.maxtok,
         "tools": a.tools or [],
-        "docs": a.docs or [],
+        "kbs": a.kbs or [],
         "wfs": a.wfs or [],
         "mcps": a.mcps or [],
         "skills": a.skills or [],
@@ -55,7 +55,7 @@ async def create(body: AgentCreate, me=Depends(require_roles("admin"))):
         temp=body.temp,
         maxtok=body.maxtok,
         tools=body.tools,
-        docs=body.docs,
+        kbs=body.kbs,
         wfs=body.wfs,
         mcps=body.mcps,
         skills=body.skills,
@@ -88,7 +88,7 @@ async def update(aid: str, body: AgentUpdate, me=Depends(require_roles("admin"))
         for field, attr in [
             ("name", "name"), ("desc", "description"), ("model", "model"),
             ("prompt", "prompt"), ("temp", "temp"), ("maxtok", "maxtok"),
-            ("tools", "tools"), ("docs", "docs"), ("wfs", "wfs"),
+            ("tools", "tools"), ("kbs", "kbs"), ("wfs", "wfs"),
             ("mcps", "mcps"), ("skills", "skills"), ("enabled", "enabled"),
         ]:
             val = getattr(body, field)

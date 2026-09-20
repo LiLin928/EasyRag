@@ -24,11 +24,11 @@ const chatDrawerVisible = ref(false)
 const capabilityTypes = computed(() => {
   const agent = props.data
   const types = []
-  if (agent.tools.length > 0) types.push({ label: '工具', count: agent.tools.length })
-  if (agent.docs.length > 0) types.push({ label: '文档', count: agent.docs.length })
-  if (agent.wfs.length > 0) types.push({ label: '工作流', count: agent.wfs.length })
-  if (agent.mcps.length > 0) types.push({ label: 'MCP', count: agent.mcps.length })
-  if (agent.skills.length > 0) types.push({ label: '技能', count: agent.skills.length })
+  if (agent.tools?.length > 0) types.push({ label: '工具', count: agent.tools.length })
+  if (agent.kbs?.length > 0) types.push({ label: '知识库', count: agent.kbs.length })
+  if (agent.wfs?.length > 0) types.push({ label: '工作流', count: agent.wfs.length })
+  if (agent.mcps?.length > 0) types.push({ label: 'MCP', count: agent.mcps.length })
+  if (agent.skills?.length > 0) types.push({ label: '技能', count: agent.skills.length })
   return types
 })
 

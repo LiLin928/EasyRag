@@ -9,7 +9,7 @@ import { useSkillStore } from '@/stores/skill'
 
 interface Props {
   tools: string[]
-  docs: string[]
+  kbs: string[]
   wfs: string[]
   mcps: string[]
   skills: string[]
@@ -23,7 +23,7 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   update: [capabilities: {
     tools: string[]
-    docs: string[]
+    kbs: string[]
     wfs: string[]
     mcps: string[]
     skills: string[]
@@ -37,7 +37,7 @@ const mcpStore = useMcpStore()
 const skillStore = useSkillStore()
 
 const selectedTools = ref<string[]>([])
-const selectedDocs = ref<string[]>([])
+const selectedKbs = ref<string[]>([])
 const selectedWfs = ref<string[]>([])
 const selectedMcps = ref<string[]>([])
 const selectedSkills = ref<string[]>([])
@@ -48,7 +48,7 @@ const activeTab = ref('tools')
 // 从 store 获取 loading 状态
 const loading = computed(() => ({
   tools: toolStore.loading,
-  docs: knowledgeStore.loading,
+  kbs: knowledgeStore.loading,
   wfs: workflowListStore.loading,
   mcps: mcpStore.loading,
   skills: skillStore.loading
@@ -57,7 +57,7 @@ const loading = computed(() => ({
 // 错误状态（保留用于 UI 显示）
 const error = ref({
   tools: null as string | null,
-  docs: null as string | null,
+  kbs: null as string | null,
   wfs: null as string | null,
   mcps: null as string | null,
   skills: null as string | null
@@ -71,11 +71,11 @@ const toolOptions = computed(() => {
   }))
 })
 
-// 获取文档候选列表
-const docOptions = computed(() => {
-  return knowledgeStore.docList.map(d => ({
-    label: `${d.name} (${d.kbId})`,
-    value: d.id
+// 获取知识库候选列表
+const kbOptions = computed(() => {
+  return knowledgeStore.kbList.map(kb => ({
+    label: `${kb.name} (${kb.docCount || 0} 个文档)`,
+    value: kb.id
   }))
 })
 
@@ -107,10 +107,10 @@ const skillOptions = computed(() => {
 const isInitialized = ref(false)
 
 // 监听 props 变化
-watch(() => [props.tools, props.docs, props.wfs, props.mcps, props.skills], ([tools, docs, wfs, mcps, skills]) => {
+watch(() => [props.tools, props.kbs, props.wfs, props.mcps, props.skills], ([tools, kbs, wfs, mcps, skills]) => {
   // 每次props变化都更新本地状态（包括编辑不同智能体时）
   selectedTools.value = [...(tools || [])]
-  selectedDocs.value = [...(docs || [])]
+  selectedKbs.value = [...(kbs || [])]
   selectedWfs.value = [...(wfs || [])]
   selectedMcps.value = [...(mcps || [])]
   selectedSkills.value = [...(skills || [])]
@@ -122,12 +122,12 @@ watch(() => [props.tools, props.docs, props.wfs, props.mcps, props.skills], ([to
 }, { immediate: true })
 
 // 监听选择变化（用户操作时触发）
-watch([selectedTools, selectedDocs, selectedWfs, selectedMcps, selectedSkills], ([tools, docs, wfs, mcps, skills]) => {
+watch([selectedTools, selectedKbs, selectedWfs, selectedMcps, selectedSkills], ([tools, kbs, wfs, mcps, skills]) => {
   // 只有初始化完成后才 emit，避免死循环
   if (isInitialized.value) {
     emit('update', {
       tools: tools || [],
-      docs: docs || [],
+      kbs: kbs || [],
       wfs: wfs || [],
       mcps: mcps || [],
       skills: skills || []
@@ -140,7 +140,7 @@ watch([selectedTools, selectedDocs, selectedWfs, selectedMcps, selectedSkills], 
 
 // 计算总挂载数
 const totalCount = computed(() => {
-  return selectedTools.value.length + selectedDocs.value.length +
+  return selectedTools.value.length + selectedKbs.value.length +
          selectedWfs.value.length + selectedMcps.value.length +
          selectedSkills.value.length
 })
@@ -177,30 +177,30 @@ const totalCount = computed(() => {
         </div>
       </el-tab-pane>
 
-      <!-- 文档 Tab -->
-      <el-tab-pane label="文档" name="docs">
+      <!-- 知识库 Tab -->
+      <el-tab-pane label="知识库" name="kbs">
         <div class="tab-content">
           <el-select
-            v-model="selectedDocs"
+            v-model="selectedKbs"
             multiple
-            placeholder="选择要挂载的知识库文档"
+            placeholder="选择要挂载的知识库"
             :disabled="readonly"
-            :loading="loading.docs"
+            :loading="loading.kbs"
             style="width: 100%"
           >
             <el-option
-              v-for="option in docOptions"
+              v-for="option in kbOptions"
               :key="option.value"
               :label="option.label"
               :value="option.value"
             />
           </el-select>
           <div class="selection-hint">
-            <span v-if="error.docs" class="error-text">
-              <el-icon><Warning /></el-icon> {{ error.docs }}
+            <span v-if="error.kbs" class="error-text">
+              <el-icon><Warning /></el-icon> {{ error.kbs }}
             </span>
-            <span v-else-if="loading.docs">加载中...</span>
-            <span v-else>已选择 {{ selectedDocs.length }} 个文档</span>
+            <span v-else-if="loading.kbs">加载中...</span>
+            <span v-else>已选择 {{ selectedKbs.length }} 个知识库</span>
           </div>
         </div>
       </el-tab-pane>

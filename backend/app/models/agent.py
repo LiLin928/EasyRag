@@ -1,6 +1,6 @@
 """智能体 ORM 模型。
 
-agents 表存储智能体配置（模型 + prompt + 挂载的工具/文档/工作流/MCP/技能）。
+agents 表存储智能体配置（模型 + prompt + 挂载的工具/知识库/工作流/MCP/技能）。
 """
 from datetime import datetime
 from typing import Optional
@@ -23,7 +23,7 @@ class Agent(Base, UUIDPk, TimestampMixin):
     temp: Mapped[float] = mapped_column(Float, default=0.7)  # 温度
     maxtok: Mapped[str] = mapped_column(String(16), default="2048")  # 最大 Token 数
     tools: Mapped[Optional[list]] = mapped_column(JSONB, default=list)  # tool id 列表
-    docs: Mapped[Optional[list]] = mapped_column(JSONB, default=list)
+    kbs: Mapped[Optional[list]] = mapped_column(JSONB, default=list)  # 知识库 id 列表
     wfs: Mapped[Optional[list]] = mapped_column(JSONB, default=list)
     mcps: Mapped[Optional[list]] = mapped_column(JSONB, default=list)
     skills: Mapped[Optional[list]] = mapped_column(JSONB, default=list)

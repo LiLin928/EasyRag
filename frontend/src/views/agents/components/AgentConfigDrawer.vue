@@ -40,7 +40,7 @@ const formData = ref({
   temp: 0.7,
   maxtok: '2048',
   tools: [] as string[],
-  docs: [] as string[],
+  kbs: [] as string[],
   wfs: [] as string[],
   mcps: [] as string[],
   skills: [] as string[],
@@ -121,7 +121,7 @@ function resetForm() {
     temp: 0.7,
     maxtok: '2048',
     tools: [],
-    docs: [],
+    kbs: [],
     wfs: [],
     mcps: [],
     skills: [],
@@ -131,14 +131,14 @@ function resetForm() {
 
 function handleCapabilityUpdate(capabilities: {
   tools: string[]
-  docs: string[]
+  kbs: string[]
   wfs: string[]
   mcps: string[]
   skills: string[]
 }) {
   console.log('[能力更新] 接收到:', capabilities)
   formData.value.tools = capabilities.tools
-  formData.value.docs = capabilities.docs
+  formData.value.kbs = capabilities.kbs
   formData.value.wfs = capabilities.wfs
   formData.value.mcps = capabilities.mcps
   formData.value.skills = capabilities.skills
@@ -255,7 +255,7 @@ function handleClose() {
           <h4 class="section-title">能力挂载</h4>
           <AgentCapabilityPicker
             :tools="formData.tools"
-            :docs="formData.docs"
+            :kbs="formData.kbs"
             :wfs="formData.wfs"
             :mcps="formData.mcps"
             :skills="formData.skills"

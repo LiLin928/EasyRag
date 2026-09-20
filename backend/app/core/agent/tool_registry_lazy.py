@@ -59,8 +59,10 @@ async def build_tools(agent: Agent, lazy_mcp: bool = True) -> list:
             if t and t.enabled:
                 tools.append(_tool_to_structured(t))
 
-        # 2. docs → 按需加载（暂不加载，只在需要时使用）
-        # docs 工具会在实际检索时才使用，这里不预先创建
+        # 2. kbs → RAG 工具（立即创建，按需执行）
+        # 工具创建很轻量（只是定义函数），实际检索发生在调用时
+        if agent.kbs:
+            tools.append(_rag_tool(agent.kbs))
 
         # 3. wfs → 立即加载（轻量级）
         for wid in (agent.wfs or []):
@@ -249,11 +251,18 @@ def _tool_to_structured(t: Tool):
     )
 
 
-def _rag_tool(doc_ids: list):
-    """构建 RAG 检索工具。"""
+def _rag_tool(kb_ids: list):
+    """构建 RAG 检索工具。
+
+    Args:
+        kb_ids: 知识库 ID 列表（字符串或 UUID 格式）
+    """
     from langchain_core.tools import tool
 
-    @tool("search_documents", description="在挂载文档中检索相关信息")
+    # 确保 kb_ids 是字符串列表（UUID 格式）
+    kb_ids_str = [str(kb_id) for kb_id in kb_ids]
+
+    @tool("search_documents", description="在挂载知识库中检索相关信息")
     async def _s(query: str) -> str:
         try:
             from app.core.retrieval.hybrid_retriever import HybridRetriever
@@ -275,9 +284,9 @@ def _rag_tool(doc_ids: list):
                 "resolved": dict(SYSTEM_DEFAULTS)
             }
 
-            # 创建检索器
+            # 创建检索器 - 直接使用知识库ID
             retriever = HybridRetriever(
-                doc_ids=doc_ids,
+                kb_ids=kb_ids_str,  # 直接使用知识库ID
                 settings=settings,
                 top_k=5,
                 enable_nav=False

@@ -137,6 +137,10 @@ class RetrievalPipeline:
     ) -> RetrievalResult:
         cfg = self.settings
         kb_ids = kb_ids or []
+        # 修复：空列表应该转换为 None，避免 SQL 条件失败
+        # PostgreSQL: c.document_id = ANY({}) 返回 FALSE
+        # 应该使用 NULL 来表示"不过滤"
+        doc_ids = doc_ids if doc_ids else None
         final_top_k = top_k if top_k is not None else cfg["final_top_k"]
         method = cfg["method"]
 

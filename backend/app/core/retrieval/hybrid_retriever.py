@@ -13,7 +13,7 @@ class HybridRetriever(BaseRetriever):
     """混合检索 Retriever（向量+全文+RRF+Rerank+导航），适配 LangChain Runnable 接口。"""
 
     kb_ids: List[str] = []
-    doc_ids: List[str]
+    doc_ids: List[str] = []  # 改为可选，默认为空列表
     settings: dict
     embedding_model: object = None
     rerank_model: object = None

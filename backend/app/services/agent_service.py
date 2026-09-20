@@ -99,24 +99,151 @@ class AgentService:
             logger.info(f"[Agent] User question: {question}")
 
             try:
-                # 执行对话
+                # 执行对话（增强：支持文本格式工具调用）
                 with traced_span("agent.execute", attributes={"question_length": len(question)}):
+                    # 初始化工具执行器和解析器
+                    from app.core.agent.tool_call_parser import ToolCallParser, extract_tool_call_text
+                    from app.core.agent.tool_executor import ToolExecutor
+                    from langchain_core.messages import AIMessage, ToolMessage
+
+                    tool_executor = ToolExecutor(tools)
+
+                    # 缓冲区：用于累积 token 并检测工具调用
+                    buffer = ""
+                    in_tool_call = False
+                    tool_messages_to_add = []  # 需要添加到消息历史的工具消息
+
                     async for ev in react.astream_events(
                         {"messages": messages}, config=config, version="v2"
                     ):
                         kind = ev["event"]
                         name = ev.get("name", "")
+
                         if kind == "on_tool_start":
+                            # 原生工具调用：直接触发事件
                             with traced_span(f"tool.{name}.start", attributes={"input": str(ev["data"].get("input", ""))[:200]}):
                                 yield sse_event("tool_start", {"tool": name, "input": str(ev["data"].get("input", ""))[:200]})
+
                         elif kind == "on_tool_end":
+                            # 原生工具调用：直接触发事件
                             with traced_span(f"tool.{name}.end", attributes={"output": str(ev["data"].get("output", ""))[:500]}):
                                 yield sse_event("tool_end", {"tool": name, "output": str(ev["data"].get("output", ""))[:500]})
+
                         elif kind == "on_chat_model_stream":
+                            # Token 流：检测并处理文本格式的工具调用
                             token = ev["data"].get("chunk")
                             content = getattr(token, "content", "") if token else ""
+
                             if content:
-                                yield sse_event("token", {"token": content})
+                                # 添加到缓冲区
+                                buffer += content
+
+                                # 检测工具调用
+                                if not in_tool_call and ToolCallParser.detect_tool_call(buffer):
+                                    logger.info("[Agent] 检测到文本格式工具调用，开始累积...")
+                                    in_tool_call = True
+
+                                if in_tool_call:
+                                    # 检查工具调用是否完整
+                                    if ToolCallParser.is_complete_tool_call(buffer):
+                                        logger.info(f"[Agent] 工具调用完整，开始解析: {buffer[:200]}...")
+
+                                        # 解析工具调用
+                                        tool_calls = ToolCallParser.parse(buffer)
+
+                                        if tool_calls:
+                                            logger.info(f"[Agent] 解析到 {len(tool_calls)} 个工具调用")
+
+                                            # 创建一个临时 AIMessage 用于记录工具调用
+                                            # 这是 LangGraph 要求的格式
+                                            from langchain_core.messages import AIMessage
+                                            import uuid
+
+                                            # 生成工具调用 ID
+                                            tool_call_id = f"call_{uuid.uuid4().hex[:24]}"
+
+                                            # 构造标准格式的工具调用
+                                            standard_tool_calls = [
+                                                {
+                                                    "name": tc.name,
+                                                    "args": tc.arguments,
+                                                    "id": f"{tool_call_id}_{i}",
+                                                    "type": "tool_call"
+                                                }
+                                                for i, tc in enumerate(tool_calls)
+                                            ]
+
+                                            # 创建包含工具调用的 AIMessage
+                                            ai_message = AIMessage(
+                                                content="",
+                                                tool_calls=standard_tool_calls
+                                            )
+
+                                            # 逐个执行工具调用
+                                            for i, tc in enumerate(tool_calls):
+                                                current_tool_call_id = f"{tool_call_id}_{i}"
+
+                                                # 触发 tool_start 事件
+                                                yield sse_event("tool_start", {
+                                                    "tool": tc.name,
+                                                    "input": str(tc.arguments)[:200]
+                                                })
+
+                                                # 执行工具
+                                                result = await tool_executor.execute(tc)
+
+                                                # 触发 tool_end 事件
+                                                yield sse_event("tool_end", {
+                                                    "tool": tc.name,
+                                                    "output": result[:500]
+                                                })
+
+                                                # 创建 ToolMessage
+                                                tool_message = ToolMessage(
+                                                    content=result,
+                                                    tool_call_id=current_tool_call_id
+                                                )
+                                                tool_messages_to_add.append(tool_message)
+
+                                                logger.info(f"[Agent] 工具执行完成: {tc.name}")
+
+                                            # 将工具调用和结果添加到对话状态
+                                            if tool_messages_to_add:
+                                                try:
+                                                    # 更新状态：添加 AI 消息和工具消息
+                                                    await react.aupdate_state(
+                                                        config,
+                                                        {"messages": [ai_message] + tool_messages_to_add}
+                                                    )
+                                                    logger.info(f"[Agent] 已将 {len(tool_messages_to_add)} 个工具消息添加到状态")
+                                                    tool_messages_to_add = []  # 清空
+                                                except Exception as e:
+                                                    logger.error(f"[Agent] 更新状态失败: {e}")
+
+                                            # 清空缓冲区
+                                            buffer = ""
+                                            in_tool_call = False
+
+                                            # 继续生成（让 LLM 基于工具结果生成回答）
+                                            # 注意：这里需要重新调用 astream_events，但为了简化，
+                                            # 我们让 LLM 在下一轮对话中使用工具结果
+
+                                        else:
+                                            # 解析失败，可能不是真正的工具调用
+                                            # 正常输出 buffer
+                                            yield sse_event("token", {"token": buffer})
+                                            buffer = ""
+                                            in_tool_call = False
+
+                                    else:
+                                        # 工具调用未完成，继续累积
+                                        pass
+
+                                else:
+                                    # 正常 token，直接输出
+                                    yield sse_event("token", {"token": content})
+                                    buffer = ""  # 清空缓冲区
+
             except Exception as e:
                 yield sse_event("error", {"code": 50001, "message": str(e)})
                 return
