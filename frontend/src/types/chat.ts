@@ -13,6 +13,8 @@ export interface Conversation {
 // 消息
 export interface ChatMessage {
   id: string
+  /** 后端 messages 表真实 UUID（流式生成时由 done 事件回填），用于反馈等接口 */
+  messageId?: string
   role: 'user' | 'assistant'
   content: string
   references?: Reference[]

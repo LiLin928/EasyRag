@@ -34,7 +34,7 @@ export function getUserInfo(): Promise<UserInfo> {
   return request.get('/auth/user-info')
 }
 
-// 登出
+// 登出（跳过 401 自动刷新：token 过期时直接失败，由调用方清理本地登录态）
 export function logout(): Promise<void> {
-  return request.post('/auth/logout')
+  return request.post('/auth/logout', undefined, { __skipAuthRefresh: true })
 }

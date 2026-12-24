@@ -24,10 +24,11 @@ export const useAuthStore = defineStore('auth', () => {
   const nickname = computed(() => user.value?.nickname || '')
   const roles = computed(() => user.value?.roles || [])
 
-  // 设置 token
-  function setToken(t: string, rt?: string) {
+  // 设置 token（rt: 新的 refresh token；expiresIn: 有效期秒数，用于同步过期时间）
+  function setToken(t: string, rt?: string, expiresIn?: number) {
     token.value = t
     if (rt) refreshToken.value = rt
+    if (expiresIn) tokenExpireTime.value = Date.now() + expiresIn * 1000
   }
 
   // 设置用户信息

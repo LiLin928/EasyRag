@@ -16,12 +16,12 @@ async function handleCommand(command: string) {
       router.push('/settings')
       break
     case 'logout':
+      // logout 内部已吞掉接口异常并在 finally 清理本地登录态，这里保证一定跳转
       try {
         await authStore.logout()
+      } finally {
         ElMessage.success('已退出登录')
-        router.push('/login')
-      } catch (error) {
-        ElMessage.error('退出失败')
+        router.replace('/login').catch(() => {})
       }
       break
   }

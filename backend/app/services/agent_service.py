@@ -3,8 +3,10 @@
 SSE 事件对齐前端 types/agent.ts：
 phase / tool_start / tool_end / token / done / error。
 """
+import asyncio
 from typing import AsyncIterator
 
+from langchain_core.messages import AIMessage, ToolMessage
 from sqlalchemy import select
 
 from app.db.session import async_session
@@ -13,6 +15,41 @@ from app.models.agent import Agent
 from app.providers.langchain_factory import build_chat_model_by_name
 from app.providers.trace.span_manager import traced_span
 from app.sse.emitter import sse_event
+
+
+async def _repair_dangling_tool_calls(react, config, state) -> int:
+    """修复 checkpoint 历史中「带 tool_calls 但缺少对应 ToolMessage」的孤儿调用。
+
+    LangGraph 调用 LLM 前会校验每条 AIMessage 的 tool_call 必须有对应 ToolMessage，
+    否则抛 INVALID_CHAT_HISTORY。上次执行若在工具节点写入结果前被中断（客户端 abort、
+    服务关闭、工具异常），就会留下这种脏状态。这里为每个缺失的 tool_call_id 补一条
+    占位 ToolMessage，使历史重新合法。
+
+    Args:
+        react: create_react_agent 构建的图
+        config: 带 thread_id 的运行配置
+        state: react.aget_state(config) 返回的 StateSnapshot（可为 None）
+
+    Returns:
+        本次补齐的 ToolMessage 数量
+    """
+    messages = (getattr(state, "values", None) or {}).get("messages") or []
+    answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+    repairs: list[ToolMessage] = []
+    for m in messages:
+        if isinstance(m, AIMessage) and m.tool_calls:
+            for tc in m.tool_calls:
+                tc_id = tc.get("id")
+                if tc_id and tc_id not in answered:
+                    answered.add(tc_id)
+                    repairs.append(ToolMessage(
+                        content="[工具调用被中断，未返回结果]",
+                        tool_call_id=tc_id,
+                        name=tc.get("name") or "",
+                    ))
+    if repairs:
+        await react.aupdate_state(config, {"messages": repairs})
+    return len(repairs)
 
 
 class AgentService:
@@ -93,6 +130,15 @@ class AgentService:
                     logger.info(f"[Agent] Loaded {history_count} messages from checkpointer history")
                 else:
                     logger.info("[Agent] No history found, starting fresh conversation")
+
+            # 修复历史中残留的孤儿 tool_call（如上次工具执行中被中断），避免 INVALID_CHAT_HISTORY
+            with traced_span("agent.repair_history"):
+                try:
+                    repaired = await _repair_dangling_tool_calls(react, config, current_state)
+                    if repaired:
+                        logger.warning(f"[Agent] Repaired {repaired} dangling tool_call(s) in history")
+                except Exception as e:
+                    logger.error(f"[Agent] Failed to repair history: {e}", exc_info=True)
 
             # 构造消息列表（不需要包含系统提示词，已通过 prompt 参数设置）
             messages = [{"role": "user", "content": question}]
@@ -244,6 +290,16 @@ class AgentService:
                                     yield sse_event("token", {"token": content})
                                     buffer = ""  # 清空缓冲区
 
+            except (asyncio.CancelledError, GeneratorExit):
+                # 客户端中断 / 服务关闭：astream_events 可能停在「AI 已产出 tool_calls、
+                # 工具结果尚未写入」的中间态，这里补一次修复，避免脏状态污染后续对话
+                logger.warning("[Agent] Stream cancelled, repairing dangling tool calls")
+                try:
+                    state_after = await react.aget_state(config)
+                    await _repair_dangling_tool_calls(react, config, state_after)
+                except Exception as repair_err:
+                    logger.error(f"[Agent] Repair after cancel failed: {repair_err}")
+                raise
             except Exception as e:
                 yield sse_event("error", {"code": 50001, "message": str(e)})
                 return

@@ -35,10 +35,11 @@ function scrollToBottom() {
 
 async function handleFeedback(msg: ChatMessageType, type: 'like' | 'dislike') {
   try {
-    await chatApi.sendFeedback({ messageId: msg.id, type })
+    // 流式生成的消息用后端 done 事件回填的真实 UUID；历史消息的 id 本身即 UUID
+    await chatApi.sendFeedback({ messageId: msg.messageId || msg.id, type })
     ElMessage.success(type === 'like' ? '已点赞' : '已点踩')
   } catch (error) {
-    ElMessage.error('反馈失败')
+    // 错误提示已由 request.ts 响应拦截器统一弹出，这里不再重复提示
   }
 }
 </script>

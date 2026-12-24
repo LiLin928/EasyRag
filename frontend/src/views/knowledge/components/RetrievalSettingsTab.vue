@@ -124,14 +124,6 @@ watch(() => props.kbId, () => {
   void load()
 })
 
-watch(
-  () => knowledgeStore.currentKb,
-  () => {
-    syncChunkMode()
-  },
-  { immediate: true }
-)
-
 onMounted(() => {
   void load()
 })
@@ -364,11 +356,20 @@ const chunkModeSaving = ref(false)
 function syncChunkMode(): void {
   const kb = knowledgeStore.currentKb
   if (kb) {
-    chunkMode.value = kb.retrieval_mode
-    childChunkSize.value = kb.child_chunk_size
-    childChunkOverlap.value = kb.child_chunk_overlap
+    chunkMode.value = kb.retrieval_mode ?? 'traditional'
+    childChunkSize.value = kb.child_chunk_size ?? 200
+    childChunkOverlap.value = kb.child_chunk_overlap ?? 50
   }
 }
+
+// KB 数据到达/切换时同步分段模式（必须放在 chunkMode 等声明之后，避免 TDZ）
+watch(
+  () => knowledgeStore.currentKb,
+  () => {
+    syncChunkMode()
+  },
+  { immediate: true }
+)
 
 async function applyChunkMode(): Promise<void> {
   chunkModeSaving.value = true

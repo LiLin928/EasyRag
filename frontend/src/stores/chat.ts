@@ -216,6 +216,7 @@ export const useChatStore = defineStore('chat', () => {
       case 'done':
         messages.value[msgIndex] = {
           ...messages.value[msgIndex],
+          messageId: data.message_id,
           usage: data.usage
         }
         isStreaming.value = false
